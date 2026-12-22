@@ -1,0 +1,8 @@
+# dsh-time-anchor bundle patch.
+# Inserts one Host row; the plugin itself registers a single runtime-context
+# contribution, so there is nothing to enable per agent.
+
+- insert:
+    - id: dsh-time-anchor
+      name: dsh-time-anchor
+      config: {}
