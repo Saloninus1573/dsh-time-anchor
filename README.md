@@ -54,7 +54,7 @@ A plain timestamp tells a model what time it is, but not how the time was spent.
 
 4. Start a new session and check that `时间锚点` appears under **Current runtime context**.
 
-> **Compatibility:** the manifest targets `engines.dsh: ^0.3.0-rc.4`. The initial release was verified on DSH Desktop 0.3.0-rc.4; the current 1.1.0 revision still needs host regression, and the GUI and CLI install paths have not been independently verified. Re-check the context after upgrading DSH.
+> **Compatibility:** the manifest targets `engines.dsh: ^0.3.0-rc.4`, which already includes DSH `0.3.0-rc.5` and later `0.3.x` releases. The initial release was verified on DSH Desktop 0.3.0-rc.4; the rc.5 host interface was reviewed and the APIs this plugin uses were found unchanged. Full host regression for the current 1.1.0 revision, plus independent verification of the GUI and CLI install paths, is still pending. Re-check the context after upgrading DSH.
 >
 > If the built-in `@deepseek-ai/dsh-time-context` is also enabled, the context may show two time readings. This plugin keeps its own gap hints and does not modify the built-in plugin. The JSON files under `locale/` localize the plugin's title and description in the DSH interface only; runtime prompt text is Chinese.
 
