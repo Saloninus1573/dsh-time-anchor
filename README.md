@@ -1,83 +1,152 @@
+<div align="center">
+
+<img src="./icon.svg" width="72" alt="dsh-time-anchor icon" />
+
 # dsh-time-anchor
 
-面向 DeepSeek Harness（DSH）开发任务的时间插件。让模型区分两轮对话之间的空档与当前任务的耗时。运行时提示使用中文，不学习用户习惯，不额外调用模型，不写会话日志。零运行时依赖，无需构建。
+**Give DeepSeek Harness (DSH) real time awareness, not just a clock.**
 
-例如，上一轮结束于 06:35，本轮开始于 06:38，到 08:05 还在运行测试。模型看到的读数如下。
+Separates idle gaps from active turn duration · Cache-conscious · Zero runtime dependencies
+
+**English** | [简体中文](./README.zh-CN.md)
+
+[![Test](https://github.com/Saloninus1573/dsh-time-anchor/actions/workflows/test.yml/badge.svg)](https://github.com/Saloninus1573/dsh-time-anchor/actions/workflows/test.yml)
+[![Release](https://img.shields.io/github/v/release/Saloninus1573/dsh-time-anchor)](https://github.com/Saloninus1573/dsh-time-anchor/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
+[![Node.js 24](https://img.shields.io/badge/node-24-brightgreen.svg)](https://nodejs.org/)
+[![Dependencies: 0](https://img.shields.io/badge/dependencies-0-orange.svg)](./package.json)
+
+</div>
+
+## Why this plugin?
+
+A plain timestamp tells a model what time it is, but not how the time was spent. If the previous turn ended at 06:35, the current turn started at 06:38, and a test suite is still running at 08:05, a naive clock only shows the late hour — which can make the model assume you left for an hour. In reality, only 3 minutes passed between turns, and the current task has been running for 1h 27m.
+
+**dsh-time-anchor** gives the model both signals:
 
 ```text
 时间锚点：2026-12-01 08:05 周二（Asia/Shanghai，UTC+08:00）；两轮间隔3 分钟；本轮已持续1 小时 27 分钟。
 ```
 
-## 安装与兼容性
+> Runtime prompts are currently Chinese. This line reads: "Time anchor: 2026-12-01 08:05 Tuesday (Asia/Shanghai, UTC+08:00); gap between turns: 3 minutes; current turn elapsed: 1 hour 27 minutes."
 
-1. 下载并解压源码，找到同时包含 `package.json`、`index.js` 和 `cordis.patch.yml` 的目录。
-2. 在支持本地目录的 DSH 版本中，通过 Plugins → Add plugin 选择该目录。也可以在 DSH 中让助手调用 `plugin_manager`，操作选 `install_bundle`，`target` 填该目录的绝对路径。
-3. 在新会话检查 Current runtime context 中是否出现“时间锚点”。使用本地链接时请保留源码目录。
+## What you get
 
-如使用 CLI，可在源码目录下用 PowerShell 执行以下命令，按需替换 profile 名称。
+- **Two clocks, not one.** The plugin reports the gap between valid turns and, separately, how long the current turn has been running. A long test run no longer inflates the apparent time since the last message.
+- **Cache-conscious updates.** Readings are registered through `systemPrompt.context` and rendered in DSH's dynamic runtime-context snapshot. Within a turn, a reading is reused for up to 2 minutes (`refreshIntervalMs`), and DSH only commits a new snapshot when the text changes. Clock updates therefore stay at the conversation tail instead of rewriting earlier content.
+- **Restraint by design.** No habit profiling, no extra model calls, no session log. Continuity hints are added only in turns containing a direct user message (`source.kind === 'user'`); automated continuations, retries and injected prompts get facts only. It never claims you slept.
+- **Fails quietly.** Interrupted or forked turns fall back to the last valid activity and are marked as estimates. Missing or backwards timestamps omit the parts that cannot be computed. A read failure skips the reading instead of breaking request assembly.
+- **Zero dependencies, no build step.** Pure JavaScript. Ships with assertion tests and a seven-scenario preview script.
 
-```powershell
-dsh plugin --profile desktop add "link:$((Get-Location).Path)"
-```
+## Installation
 
-清单声明 `engines.dsh` 为 `^0.3.0-rc.4`。初版在 DSH Desktop 0.3.0-rc.4 的 desktop profile 上通过本地 bundle 安装验证。当前修订版尚待宿主回归，界面与 CLI 路径也未独立验证。升级 DSH 后建议重新检查上下文。
+1. Download the latest release zip from [Releases](https://github.com/Saloninus1573/dsh-time-anchor/releases), or clone the repository, then locate the folder that contains `package.json`, `index.js`, and `cordis.patch.yml`.
+2. **GUI:** in DSH, open **Plugins → Add plugin** and select that folder. You can also ask the assistant to call `plugin_manager` with action `install_bundle` and the folder's absolute path as `target`.
+3. **CLI:** run this from the source folder, replacing the profile if needed.
 
-## 时间如何计算
+   ```powershell
+   dsh plugin --profile desktop add "link:$((Get-Location).Path)"
+   ```
 
-- **两轮间隔**取本轮 `turn/start` 减去上一有效轮的 `turn/end`。跳过没有直接用户消息、助手消息或工具结果的空轮。排队可能使间隔接近零，无法据此推断用户离开多久。
-- **本轮持续时间**取当前时间减去本轮开始时间。默认满 5 分钟后显示，包括模型生成、工具执行、等待授权以及休眠。
-- **异常与分支**遇到补写的 `interrupted`、`forked` 或缺失的结束时间，改用上一轮最后一条有效活动的时间并标明估算。取消、受阻、失败和输出达到上限会保留状态。时间缺失或倒退时省略无法计算的部分。
+   ```sh
+   dsh plugin --profile desktop add "link:$PWD"
+   ```
 
-只有本轮含直接用户消息（`source.kind === 'user'`）时才追加判断提示。纯自动继续和重试仅展示事实。上一有效轮可能包含自动任务，间隔不代表两次人工发言的间隔。
+4. Start a new session and check that `时间锚点` appears under **Current runtime context**.
 
-| 默认条件 | 提示 |
+> **Compatibility:** the manifest targets `engines.dsh: ^0.3.0-rc.4`. The initial release was verified on DSH Desktop 0.3.0-rc.4; the current 1.1.0 revision still needs host regression, and the GUI and CLI install paths have not been independently verified. Re-check the context after upgrading DSH.
+>
+> If the built-in `@deepseek-ai/dsh-time-context` is also enabled, the context may show two time readings. This plugin keeps its own gap hints and does not modify the built-in plugin. The JSON files under `locale/` localize the plugin's title and description in the DSH interface only; runtime prompt text is Chinese.
+
+## How time is calculated
+
+- **Gap between turns** is the current `turn/start` minus the previous valid `turn/end`. Empty turns with no direct user message, assistant message, or tool result are skipped. Queued messages can make the gap approach zero, so it does not tell you how long the user was away.
+- **Current turn duration** is now minus the current turn's start. By default it appears after 5 minutes and includes model generation, tool execution, approval waits, and sleep.
+- **Anomalies and branches:** for a late `interrupted` or `forked` closer, or a missing end time, the previous boundary falls back to the last valid activity and marks the result as an estimate. Cancelled, blocked, failed, and max-token endings keep their state. Missing or backwards timestamps omit the parts that cannot be computed.
+
+Continuity hints are appended only when the current turn contains a direct user message (`source.kind === 'user'`). Automated continuations and retries show facts only. The previous valid turn may itself contain automated work, so the gap is not necessarily the time between two human messages.
+
+| Default condition | What is added |
 |---|---|
-| 无上轮记录或间隔不足 10 分钟 | 只提供可用事实 |
-| 间隔至少 10 分钟 | 结合内容判断是否延续任务，有歧义再问 |
-| 间隔至少 3 小时且符合夜间条件 | 补充夜间提示，不推断用户睡眠 |
-| 间隔至少 36 小时 | 用核实项目现状的提醒替代夜间提示 |
+| No previous turn, or gap under 10 minutes | Facts only |
+| Gap of at least 10 minutes | Judge from the content whether the task continues; ask if ambiguous |
+| Gap of at least 3 hours and a night condition | Add a night note; do not infer that the user slept |
+| Gap of at least 36 hours | Ask to verify the project's current state instead of the night note |
 
-夜间判断使用两轮之间的空档。跨本地日期时，间隔满 20 小时、起点在 18 时及以后或终点早于 10 时，满足其一即可。同一天则看起点是否在 22 时及以后，或任一端早于 7 时。所有提示均受 `adviceGapMinutes` 控制。
+All guidance is controlled by `adviceGapMinutes`.
 
-## 运行方式
+<details>
+<summary><b>Night rule</b></summary>
 
-插件通过 `systemPrompt.context` 注册动态内容。DSH 替换 Current runtime context 快照，历史中不会逐轮累积时间锚点。同一轮默认复用读数两分钟，新增用户角色消息或达到持续时间阈值时提前刷新，切换轮次或会话后重新计算。读取异常时跳过本次注入。
+The night rule uses the gap between the two turns. If it crosses a local date, it is a night gap when the gap is at least 20 hours, or when the start is at 18:00 or later, or the end is before 10:00. On the same local date, it is a night gap when the start is at 22:00 or later, or when either endpoint is before 07:00. Gaps shorter than 3 hours never count.
 
-若同时启用 DSH 内置的 `@deepseek-ai/dsh-time-context`，可能看到两条时间读数。本插件保留独立的间隔提示，不修改内置插件。
+</details>
 
-## 配置
+## Runtime behavior
 
-全部可选，写在 `cordis.patch.yml` 的 `config` 里：
+The plugin registers one dynamic contribution through `systemPrompt.context`. DSH renders it into the **Current runtime context** snapshot, which supersedes earlier runtime-context snapshots. Within a turn, a reading is reused for at most `refreshIntervalMs`; a new direct user message or crossing the duration threshold refreshes it early. A new turn or session is recomputed from scratch. A read error skips this injection.
 
-| 字段 | 默认 | 含义 |
+## Configuration
+
+All fields are optional and live under `config` in `cordis.patch.yml`:
+
+| Field | Default | Meaning |
 |---|---|---|
-| `timeZone` | 进程时区 | 当前轮没有唯一浏览器时区时使用的 IANA 时区 |
-| `refreshIntervalMs` | `120000` | 同轮缓存时长上限（毫秒），设为 0 关闭缓存 |
-| `adviceGapMinutes` | `10` | 间隔达到多少分钟才附加判断规则；低于它只报事实 |
-| `elapsedMinutes` | `5` | 本轮持续达到多少分钟后显示持续时间 |
-| `required` | `false` | 即使某个作用域关闭了运行时上下文也保留这一条 |
-| `order` | `10000` | 在运行时上下文块里的排序位置，数值越大越靠后 |
+| `timeZone` | Process time zone | IANA time zone used when the current turn has no single browser time zone |
+| `refreshIntervalMs` | `120000` | Maximum age of a cached reading in the same turn (milliseconds); `0` disables caching |
+| `adviceGapMinutes` | `10` | Minimum gap in minutes before guidance is appended; below it, facts only |
+| `elapsedMinutes` | `5` | Show current turn duration after this many minutes |
+| `required` | `false` | Keep this entry even when runtime context is disabled for a scope |
+| `order` | `10000` | Sort position in the runtime-context block; larger values come later |
 
-当轮只有一个有效的浏览器时区时优先使用它。缺失、全部无效或有效时区冲突时，依次回落到配置值和 DSH 进程时区。无效的显式时区会在插件加载时报错。
+When the current turn reports exactly one valid browser time zone, that zone is used first. If it is missing, entirely invalid, or conflicting, the plugin falls back to the configured value and then to the DSH process time zone. An invalid explicit time zone fails at plugin load.
 
-如希望在浏览器没有上报时使用北京时间，把 `config: {}` 替换为以下配置，保留原有缩进。
+To use Beijing time when no browser zone is reported, replace `config: {}` with the following, keeping the existing indentation:
 
 ```yaml
 config:
   timeZone: Asia/Shanghai
 ```
 
-## 本地验证
+## Local verification
 
-使用 Node.js 24，在源码目录运行以下命令。无需安装依赖。
+Use Node.js 24 and run these from the source folder. No dependency installation is needed.
 
 ```sh
 node test/smoke.mjs
 node test/preview.mjs
 ```
 
-前者执行断言，后者展示七种固定时间场景。也可以使用 `npm test` 和 `npm run preview`。
+The first runs assertions; the second prints seven fixed scenarios. You can also use `npm test` and `npm run preview`.
 
-## 许可证
+<details>
+<summary><b>Preview output: seven scenarios</b></summary>
 
-[MIT](LICENSE)
+```text
+=== 第一轮 ===
+时间锚点：2026-12-01 08:05 周二（Asia/Shanghai，UTC+08:00）。
+
+=== 长任务 ===
+时间锚点：2026-12-01 08:05 周二（Asia/Shanghai，UTC+08:00）；两轮间隔3 分钟；本轮已持续1 小时 27 分钟。
+
+=== 3 分钟前 ===
+时间锚点：2026-12-01 08:05 周二（Asia/Shanghai，UTC+08:00）；两轮间隔3 分钟。
+
+=== 2 小时前（上午） ===
+时间锚点：2026-12-01 08:05 周二（Asia/Shanghai，UTC+08:00）；两轮间隔2 小时。结合内容判断是否延续任务，有歧义再问。无需主动报时。
+
+=== 昨晚 23:40 ===
+时间锚点：2026-12-01 08:05 周二（Asia/Shanghai，UTC+08:00）；两轮间隔8 小时 25 分钟。间隔跨夜或涉及凌晨。结合内容判断是否延续任务，有歧义再问。无需主动报时。
+
+=== 今天凌晨 01:30 ===
+时间锚点：2026-12-01 08:05 周二（Asia/Shanghai，UTC+08:00）；两轮间隔6 小时 35 分钟。间隔跨夜或涉及凌晨。结合内容判断是否延续任务，有歧义再问。无需主动报时。
+
+=== 三天前 ===
+时间锚点：2026-12-01 08:05 周二（Asia/Shanghai，UTC+08:00）；两轮间隔3 天。间隔较长，涉及项目现状时先核实。结合内容判断是否延续任务，有歧义再问。无需主动报时。
+```
+
+</details>
+
+## License
+
+[MIT](./LICENSE)
